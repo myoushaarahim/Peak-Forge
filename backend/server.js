@@ -1,4 +1,6 @@
+
 require('dotenv').config();
+
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -21,25 +23,47 @@ connectDB();
 
 const app = express();
 
-// ─── Core Middleware ───────────────────────────────────────────────────────────
-const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
-  .split(',')
-  .map((o) => o.trim())
-  .filter(Boolean);
+// ─── CORS Configuration ────────────────────────────────────────────────────────
 
-app.use(
-  cors({
-    origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
-    credentials: true,
-  })
-);
+const allowedOrigins = [
+  'http://localhost:5173',
+  'http://localhost:3000',
+  'https://peak-forge-beryl.vercel.app',
+];
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    // Allow requests without an Origin header (Postman, server-to-server)
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+
+    console.warn(`[CORS] Blocked request from origin: ${origin}`);
+    return callback(new Error('Not allowed by CORS'));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  optionsSuccessStatus: 204,
+};
+
+// Apply CORS before all routes
+app.use(cors(corsOptions));
+
+// Explicitly handle preflight requests
+app.options(/.*/, cors(corsOptions));
+
+// ─── Core Middleware ───────────────────────────────────────────────────────────
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// ─── Static Files (uploaded images) ───────────────────────────────────────────
+// ─── Static Files (uploaded images) ────────────────────────────────────────────
+
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // ─── API Routes ────────────────────────────────────────────────────────────────
+
 app.use('/api/auth', authRoutes);
 app.use('/api/plans', planRoutes);
 app.use('/api/certs', certRoutes);
@@ -52,16 +76,24 @@ app.use('/api/events', eventRoutes);
 app.use('/api/inquiries', inquiryRoutes);
 
 // ─── Health Check ──────────────────────────────────────────────────────────────
+
 app.get('/api/health', (req, res) => {
-  res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
+  res.status(200).json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+  });
 });
 
-// ─── 404 Handler ──────────────────────────────────────────────────────────────
+// ─── 404 Handler ───────────────────────────────────────────────────────────────
+
 app.use((req, res) => {
-  res.status(404).json({ message: `Route ${req.originalUrl} not found.` });
+  res.status(404).json({
+    message: `Route ${req.originalUrl} not found.`,
+  });
 });
 
 // ─── Global Error Handler ──────────────────────────────────────────────────────
+
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
   console.error(`[ERROR] ${err.stack || err.message}`);
@@ -69,28 +101,42 @@ app.use((err, req, res, next) => {
   // Mongoose validation error
   if (err.name === 'ValidationError') {
     const messages = Object.values(err.errors).map((e) => e.message);
-    return res.status(400).json({ message: 'Validation failed.', errors: messages });
+
+    return res.status(400).json({
+      message: 'Validation failed.',
+      errors: messages,
+    });
   }
 
   // Mongoose duplicate key error
   if (err.code === 11000) {
-    const field = Object.keys(err.keyValue)[0];
-    return res.status(409).json({ message: `Duplicate value for field: ${field}.` });
+    const field = err.keyValue
+      ? Object.keys(err.keyValue)[0]
+      : 'unknown';
+
+    return res.status(409).json({
+      message: `Duplicate value for field: ${field}.`,
+    });
   }
 
-  // Mongoose cast error (invalid ObjectId)
+  // Mongoose cast error
   if (err.name === 'CastError') {
-    return res.status(400).json({ message: `Invalid value for field: ${err.path}.` });
+    return res.status(400).json({
+      message: `Invalid value for field: ${err.path}.`,
+    });
   }
 
   const statusCode = err.status || err.statusCode || 500;
+
   res.status(statusCode).json({
     message: err.message || 'Internal Server Error',
   });
 });
 
 // ─── Start Server ──────────────────────────────────────────────────────────────
+
 const PORT = process.env.PORT || 5000;
+
 app.listen(PORT, () => {
-  console.log(`🚀 Server running on http://localhost:${PORT}`);
+  console.log(`🚀 Peak Forge API running on port ${PORT}`);
 });
