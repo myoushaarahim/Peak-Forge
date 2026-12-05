@@ -1,23 +1,6 @@
 const multer = require('multer');
 const path = require('path');
-const fs = require('fs');
-
-// Ensure uploads directory exists
-const uploadDir = path.join(__dirname, '..', 'uploads');
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, uploadDir);
-  },
-  filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, file.fieldname + '-' + uniqueSuffix + ext);
-  },
-});
+const { uploadImage } = require('../config/cloudinary');
 
 const fileFilter = (req, file, cb) => {
   const allowedTypes = /jpeg|jpg|png|webp/;
@@ -31,10 +14,32 @@ const fileFilter = (req, file, cb) => {
   }
 };
 
-const upload = multer({
-  storage,
+const parser = multer({
+  storage: multer.memoryStorage(),
   fileFilter,
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
 });
+
+const withCloudinaryUpload = (parse) => (req, res, next) => {
+  parse(req, res, async (err) => {
+    if (err) return next(err);
+    try {
+      const files = req.file ? [req.file] : Object.values(req.files || {}).flat();
+      await Promise.all(files.map(async (file) => {
+        const uploaded = await uploadImage(file);
+        file.path = uploaded.url;
+        file.filename = uploaded.publicId;
+      }));
+      next();
+    } catch (uploadError) {
+      next(uploadError);
+    }
+  });
+};
+
+const upload = {
+  single: (fieldName) => withCloudinaryUpload(parser.single(fieldName)),
+  fields: (fields) => withCloudinaryUpload(parser.fields(fields)),
+};
 
 module.exports = { upload };
